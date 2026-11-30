@@ -262,6 +262,36 @@ impl Surreal<Db> {
 	}
 }
 
+#[cfg(any(feature = "unstable", test))]
+impl Surreal<Db> {
+	/// Builds a client over an engine the caller supplies.
+	///
+	/// Requires the `unstable` feature: `SurrealEngine` and `SessionId` are the
+	/// engine interface's own types, so this signature follows the engine
+	/// crates and carries no semver guarantee.
+	///
+	/// `build` receives the client's session events (a session opened, cloned
+	/// or dropped), which the engine must follow, and returns the engine that
+	/// every request of this client and its clones goes to. This lets an engine
+	/// that lives elsewhere, such as a datastore in a browser's dedicated
+	/// worker reached by messages, serve an ordinary `Surreal` handle.
+	#[doc(hidden)]
+	pub fn from_engine(
+		build: impl FnOnce(
+			async_channel::Receiver<surrealdb_engine_api::SessionId>,
+		) -> Arc<dyn surrealdb_engine_api::SurrealEngine>,
+	) -> Self {
+		let session_clone = crate::SessionClone::new();
+		let engine = build(session_clone.receiver.clone());
+		let mut features = std::collections::HashSet::new();
+		features.insert(crate::ExtraFeatures::LiveQueries);
+		let waiter = tokio::sync::watch::channel(Some(crate::opt::WaitFor::Connection));
+		let router =
+			crate::conn::Router::from_engine(engine, features, crate::opt::Config::default());
+		(router, waiter, session_clone).into()
+	}
+}
+
 /// Derive the embedded engine's bootstrap parameters from the endpoint the
 /// caller connected to.
 ///
