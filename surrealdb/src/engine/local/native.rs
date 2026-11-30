@@ -105,4 +105,21 @@ mod tests {
 			db.query("SELECT VALUE name FROM person").await.unwrap().take(0).unwrap();
 		assert_eq!(names, vec!["a".to_string()]);
 	}
+
+	/// An engine the caller supplies serves queries and follows the client's
+	/// sessions, here the embedded engine over a datastore built beforehand.
+	#[test_log::test(tokio::test)]
+	async fn a_supplied_engine_serves_queries() {
+		let datastore = Datastore::new("memory").await.unwrap();
+		let db = Surreal::<Db>::from_engine(|sessions| {
+			surrealdb_engine_local::from_datastore(Arc::clone(&datastore), None, sessions)
+		});
+
+		db.use_ns("test").use_db("test").await.unwrap();
+		db.query("CREATE person:one SET name = 'a'").await.unwrap().check().unwrap();
+
+		let names: Vec<String> =
+			db.query("SELECT VALUE name FROM person").await.unwrap().take(0).unwrap();
+		assert_eq!(names, vec!["a".to_string()]);
+	}
 }
